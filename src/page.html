@@ -601,6 +601,9 @@ async function save(btn){
 /* Remaining stock comes from the server; sold = received - remaining */
 function soldMap(){const m={};for(const p of Object.values(P))for(const k in p.qty)m[p.model+'|'+k]=p.qty[k]-p.stock[k];return m}
 function stats(p,sm){let rec=0,sold=0;for(const c of p.colors||[])for(const s of p.sizes||[]){rec+=+p.qty?.[c.code+'|'+s]||0;sold+=sm[p.model+'|'+c.code+'|'+s]||0}return{rec,sold,left:rec-sold}}
+// Photos inside a closed model are only requested once it is opened, so the front photos load first.
+const modelPhotos=p=>`<div class="thumbs">${SIDES.map(([k,l])=>p.photos?.[k]?`<div><a href="${img(p.photos[k])}" target="_blank" rel="noopener"><img loading="lazy" src="${thm(p.photos[k])}" alt="${l}" title="${l}" style="width:96px;height:128px;object-fit:cover;border-radius:8px;display:block"></a><div class="hint">${l}</div>${dlBtn(p.photos[k],p.model,k)}</div>`:'').join('')}</div>${colorPanel(p.model)}`;
+$('plist').addEventListener('toggle',e=>{const d=e.target,b=d.querySelector?.('[data-photos]');if(d.open&&b&&!b.firstChild)b.innerHTML=modelPhotos(P[d.dataset.m])},true);
 function drawStock(){
   const sm=soldMap(),q=$('q').value.trim().toLowerCase();
   const list=Object.values(P).sort((a,b)=>String(b.model).localeCompare(String(a.model))).filter(p=>!q||[p.model,p.name,p.fabric,p.cat].join(' ').toLowerCase().includes(q));
@@ -614,7 +617,7 @@ function drawStock(){
     <div class="nums"><span>دخل <b class="ltr">${s.rec}</b></span><span>انباع <b class="ltr">${s.sold}</b></span><span>ضايل <b class="ltr" style="color:${s.left<=0?'var(--bad)':'inherit'}">${s.left}</b></span></div>
     <details data-m="${esc(p.model)}" ${open.has(p.model)?'open':''}><summary>المخزون حسب اللون والمقاس</summary><div class="scroll"><table class="grid mx"><thead><tr><th>اللون</th>${(p.sizes||[]).map(z=>`<th class="ltr">${esc(z)}</th>`).join('')}</tr></thead><tbody>
     ${(p.colors||[]).map(c=>`<tr><th>${esc(c.name)}</th>${(p.sizes||[]).map(z=>{const k=c.code+'|'+z,r=+p.qty?.[k]||0,l=r-(sm[p.model+'|'+k]||0);return `<td class="${l<=0?'zero':l<=2?'low':''}"><b class="ltr">${l}</b><small>${esc(p.skus?.[k]||'')}</small></td>`}).join('')}</tr>`).join('')}</tbody></table></div>
-    <div class="thumbs">${SIDES.map(([k,l])=>p.photos?.[k]?`<div><a href="${img(p.photos[k])}" target="_blank" rel="noopener"><img loading="lazy" src="${thm(p.photos[k])}" alt="${l}" title="${l}" style="width:96px;height:128px;object-fit:cover;border-radius:8px;display:block"></a><div class="hint">${l}</div>${dlBtn(p.photos[k],p.model,k)}</div>`:'').join('')}</div>${colorPanel(p.model)}</details></div>
+    <div data-photos>${open.has(p.model)?modelPhotos(p):''}</div></details></div>
     <button data-edit="${esc(p.model)}">تعديل</button></div>`}).join('');
 }
 $('q').addEventListener('input',drawStock);
@@ -685,7 +688,7 @@ function drawGoal(){
   $('gSold').textContent=fmt(sold);$('gToday').textContent=fmt(td);$('gDays').textContent=fmt(Math.max(0,DAYS-passed));$('gNeed').textContent=fmt(Math.max(0,Math.ceil((GOAL-sold)/left)));
   $('gBar').style.width=Math.min(100,sold/GOAL*100)+'%';
   const st={};for(const p of Object.values(P))if(p.createdDay===today())st[p.by]=(st[p.by]||0)+1;
-  const ss={};for(const x of its)if(x.date===today())ss[x.by]=(ss[x.by]||0)+(+x.qty||0);
+  const ss={};for(const x of its)if(x.date===today()&&x.channel!=='online')ss[x.by]=(ss[x.by]||0)+(+x.qty||0);
   const names=[...new Set([...Object.keys(st),...Object.keys(ss)])];
   $('stars').innerHTML=names.length?'<span>نجمات اليوم:</span>'+names.map(nm=>`<span>${esc(nm)}: ${st[nm]?`${st[nm]} موديل`:''}${st[nm]&&ss[nm]?' · ':''}${ss[nm]?`${ss[nm]} بيعة`:''}</span>`).join(''):'';
 }
