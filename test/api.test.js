@@ -1,54 +1,31 @@
-// Runs the real Worker against a throwaway local D1 database with made-up products.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { buildRows, toSql } from '../scripts/build-import.js';
+import { start, TOKEN, READ_TOKEN } from './helpers.js';
 
-const TOKEN = 'test-token-that-is-long-enough-000000';
-const file = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
-let mf, db;
-
-async function start(bindings = {}) {
-  mf = new Miniflare(convertV4MiniflareOptions({
-    modules: true, script: file('../src/index.js'), compatibilityDate: '2026-01-01',
-    d1Databases: ['DB'], bindings: { API_TOKEN: TOKEN, DEDUCTIONS_ENABLED: 'true', ...bindings },
-  }));
-  db = await mf.getD1Database('DB');
-  const [tables, trigger] = file('../migrations/0001_init.sql').split(/(?=CREATE TRIGGER)/);
-  for (const s of tables.replace(/--.*$/gm, '').split(';').filter((x) => x.trim())) await db.prepare(s).run();
-  await db.prepare(trigger).run();
-  const rows = buildRows(
-    [{ model: 'T-1', name: "O'Test", cat: 'c', price: 20, colors: [{ code: 'BLK', name: 'أسود' }], sizes: ['1', '2'],
-       qty: { 'BLK|1': 6, 'BLK|2': 1 }, skus: { 'BLK|1': 'T-1-BLK-1', 'BLK|2': 'T-1-BLK-2' } }],
-    [{ items: [{ model: 'T-1', color: 'BLK', size: '1', qty: 1 }] }],
-    [{ model: 'T-1', salePrice: 15 }],
-  );
-  for (const s of toSql(rows).trim().split('\n')) await db.prepare(s).run();
-}
-beforeEach(() => start());
-afterEach(() => mf.dispose());
+let t;
+beforeEach(async () => { t = await start(); });
+afterEach(() => t.mf.dispose());
 
 const call = async (path, init = {}) => {
-  const r = await mf.dispatchFetch('https://api.test' + path, { ...init, headers: { Authorization: `Bearer ${TOKEN}`, ...init.headers } });
-  return [r.status, await r.json()];
+  const r = await t.call(path, { ...init, headers: { Authorization: `Bearer ${TOKEN}`, ...init.headers } });
+  return [r.status, r.body];
 };
 const sale = (over = {}, key = 'k1', query = '') => call('/v1/sales' + query, {
   method: 'POST', headers: { 'Idempotency-Key': key },
-  body: JSON.stringify({ eventId: 'e1', sku: 'T-1-BLK-1', quantity: 2, action: 'sale', ...over }),
+  body: JSON.stringify({ eventId: 'e1', sku: 'DN-0001-BLK-1', quantity: 2, action: 'sale', ...over }),
 });
-const stock = async (sku = 'T-1-BLK-1') => (await db.prepare('SELECT quantity FROM variants WHERE sku=?').bind(sku).first()).quantity;
+const stock = () => t.stock();
 
 test('deducts once; retries report already_deducted', async () => {
-  assert.deepEqual(await sale(), [200, { eventId: 'e1', sku: 'T-1-BLK-1', status: 'deducted' }]);
-  assert.deepEqual(await sale(), [200, { eventId: 'e1', sku: 'T-1-BLK-1', status: 'already_deducted' }]);
+  assert.deepEqual(await sale(), [200, { eventId: 'e1', sku: 'DN-0001-BLK-1', status: 'deducted' }]);
+  assert.deepEqual(await sale(), [200, { eventId: 'e1', sku: 'DN-0001-BLK-1', status: 'already_deducted' }]);
   assert.equal((await sale({}, 'another-key'))[1].status, 'already_deducted');
   assert.equal(await stock(), 3);
 });
 
 test('reusing a key or event for a different sale is a conflict', async () => {
   await sale();
-  for (const r of [await sale({ quantity: 1 }), await sale({ eventId: 'e2' }), await sale({ sku: 'T-1-BLK-2' }, 'k2')])
+  for (const r of [await sale({ quantity: 1 }), await sale({ eventId: 'e2' }), await sale({ sku: 'DN-0001-BLK-2' }, 'k2')])
     assert.deepEqual([r[0], r[1].error], [409, 'idempotency_conflict']);
   assert.equal(await stock(), 3);
 });
@@ -68,15 +45,33 @@ test('dry run never changes anything, even with deductions enabled', async () =>
   assert.equal((await sale({ quantity: 99 }, 'k1', '?dryRun=true'))[1].error, 'insufficient_stock');
   assert.equal((await sale({}, 'k1', '?dryRun=1'))[0], 400);
   assert.equal(await stock(), 5);
-  assert.equal((await db.prepare('SELECT count(*) n FROM sale_events').first()).n, 0);
+  assert.equal((await t.one("SELECT count(*) n FROM sales WHERE channel = 'online'")).n, 0);
 });
 
-test('real deductions are refused while disabled', async () => {
-  await mf.dispose();
-  await start({ DEDUCTIONS_ENABLED: 'false' });
-  assert.equal((await sale())[0], 503);
-  assert.equal((await sale({}, 'k1', '?dryRun=true'))[0], 200);
+test('real deductions need both switches', async () => {
+  for (const off of ['DEDUCTIONS_ENABLED', 'STAFF_WRITES_ENABLED']) {
+    await t.mf.dispose();
+    t = await start({ [off]: 'false' });
+    assert.equal((await sale())[0], 503);
+    assert.equal((await sale({}, 'k1', '?dryRun=true'))[0], 200);
+    assert.equal(await stock(), 5);
+  }
+});
+
+test('the read token reads and dry-runs but cannot deduct, and no token opens staff pages', async () => {
+  const headers = { Authorization: `Bearer ${READ_TOKEN}`, 'Idempotency-Key': 'r1' };
+  const body = JSON.stringify({ eventId: 'r1', sku: 'DN-0001-BLK-1', quantity: 1, action: 'sale' });
+  assert.equal((await call('/v1/products', { headers }))[0], 200);
+  assert.equal((await call('/v1/sales?dryRun=true', { method: 'POST', headers, body }))[0], 200);
+  assert.equal((await call('/v1/sales', { method: 'POST', headers, body }))[0], 403);
+  assert.equal((await call('/staff/state'))[0], 401);
+  assert.equal((await call('/_blob/' + 'a'.repeat(32)))[0], 401);
   assert.equal(await stock(), 5);
+});
+
+test('reads one SKU', async () => {
+  const [, r] = await call('/v1/products?sku=DN-0001-BLK-2');
+  assert.deepEqual([r.items.length, r.items[0].quantity, r.nextCursor], [1, 1, null]);
 });
 
 test('rejects bad auth, weak server secret and invalid input', async () => {
@@ -90,18 +85,18 @@ test('rejects bad auth, weak server secret and invalid input', async () => {
   assert.equal((await sale({ sku: 'NOPE' }))[0], 404);
   assert.equal((await call('/v1/sales'))[0], 405);
   assert.equal(await stock(), 5);
-  await mf.dispose();
-  await start({ API_TOKEN: '' });
+  await t.mf.dispose();
+  t = await start({ API_TOKEN: '', API_READ_TOKEN: 'short' });
   assert.equal((await call('/v1/products'))[0], 401);
 });
 
 test('lists variants page by page', async () => {
   const [, first] = await call('/v1/products?limit=1');
   assert.deepEqual(first, {
-    currency: 'JOD', nextCursor: 'T-1-BLK-1',
-    items: [{ sku: 'T-1-BLK-1', model: 'T-1', name: "O'Test", category: 'c', colorCode: 'BLK', color: 'أسود', size: '1', price: 20, salePrice: 15, quantity: 5 }],
+    currency: 'JOD', nextCursor: 'DN-0001-BLK-1',
+    items: [{ sku: 'DN-0001-BLK-1', model: 'DN-0001', name: "O'Test", category: 'c', colorCode: 'BLK', color: 'أسود', size: '1', price: 20, salePrice: 15, quantity: 5 }],
   });
-  const [, second] = await call('/v1/products?limit=1&cursor=T-1-BLK-1');
-  assert.equal(second.items[0].sku, 'T-1-BLK-2');
+  const [, second] = await call('/v1/products?limit=1&cursor=DN-0001-BLK-1');
+  assert.equal(second.items[0].sku, 'DN-0001-BLK-2');
   assert.equal(second.nextCursor, null);
 });
