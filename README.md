@@ -4,7 +4,9 @@
 
 A Cloudflare Worker with a D1 database. It receives sale deductions from the online order system and lists stock for matching.
 
-**Not live yet.** The original inventory lives inside a Claude artifact, whose database has no public HTTP endpoint. This service has its own database, so once real deductions are on, it must be the only place stock is changed. Recording sales in both places makes the two counts drift apart.
+Address: `https://inventory-api.inventory-b0e56fa0.workers.dev`
+
+**Real deductions are off** (`DEDUCTIONS_ENABLED` is `"false"`). The original inventory lives inside a Claude artifact, whose database has no public HTTP endpoint, so this service holds a separate copy of the stock. Once deductions are on, it must be the only place stock is changed. Recording sales in both places makes the two counts drift apart.
 
 ### Requests
 
@@ -42,14 +44,14 @@ Success is `200`:
 npm ci
 npm test                                   # throwaway database, made-up products
 npx wrangler login
-npx wrangler d1 create inventory           # put the id in wrangler.jsonc
+npx wrangler d1 create inventory           # new account only; put the id in wrangler.jsonc
 npx wrangler d1 migrations apply inventory --remote
 npx wrangler deploy                        # prints the API address
 openssl rand -hex 32                       # generate the token
 npx wrangler secret put API_TOKEN          # paste it here; never commit it
 ```
 
-Import stock once, just before switching over. Export the artifact's `products`, `sales` and `salePrices` collections as JSON lines into `data/` (ignored by git, since this repository is public):
+The copy imported on 2026-12-31 goes stale as staff record sales. Just before switching over, empty `variants` and import again; a second import over existing rows fails on purpose. Export the artifact's `products`, `sales` and `salePrices` collections as JSON lines into `data/` (ignored by git, since this repository is public):
 
 ```sh
 node scripts/build-import.js data/products.jsonl data/sales.jsonl data/salePrices.jsonl > data/import.sql

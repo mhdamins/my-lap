@@ -9,8 +9,7 @@
     {
       "binding": "DB",
       "database_name": "inventory",
-      // Replace with the id printed by `wrangler d1 create inventory`
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "a07b0b82-476a-499b-8c1b-9563cbfbb983",
       "migrations_dir": "migrations"
     }
   ]
