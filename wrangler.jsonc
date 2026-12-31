@@ -1,0 +1,17 @@
+{
+  "name": "inventory-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  // Real deductions stay refused until this is "true". Dry runs always work.
+  "vars": { "DEDUCTIONS_ENABLED": "false" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "inventory",
+      // Replace with the id printed by `wrangler d1 create inventory`
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

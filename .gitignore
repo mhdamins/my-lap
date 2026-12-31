@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+.dev.vars
+# Real inventory data must never reach this public repository
+data/
