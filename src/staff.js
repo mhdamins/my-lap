@@ -268,15 +268,31 @@ async function addReturn(request, env, user) {
 
 /* ---------- Photos ---------- */
 // Body: the thumbnail followed by the original; X-Thumb-Length says where to cut.
-async function addPhoto(request, env) {
+async function addPhoto(request, env, id = randomHex(16)) {
   const body = await request.arrayBuffer();
   const cut = Number(request.headers.get('X-Thumb-Length'));
   must(Number.isInteger(cut) && cut > 0 && cut <= 300_000 && body.byteLength > cut && body.byteLength <= 25_000_000, 'invalid_photo', 'الصورة كبيرة زيادة أو غير صالحة');
   const thumb = body.slice(0, cut), photo = body.slice(cut), type = imageType(photo);
   must(type && imageType(thumb) === 'image/jpeg', 'invalid_photo', 'الملف مش صورة');
-  const id = randomHex(16);
   must(await photoStore(env, id).add(id, type, photo, thumb), 'try_again', 'جربي كمان مرة', 409);
   return json(200, { id });
+}
+
+// Photos the inventory refers to that have not been copied from the old page yet.
+async function missingPhotos(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT m.model, p.key AS side, p.value AS id FROM models m, json_each(m.photos) p
+     UNION ALL SELECT model, 'color-' || code, data ->> 'photo' FROM color_photos`).all();
+  const shards = Map.groupBy(results, (r) => r.id[0]);
+  const lists = await Promise.all([...shards.values()].map((rows) => photoStore(env, rows[0].id).missing(rows.map((r) => r.id))));
+  const missing = new Set(lists.flat());
+  return results.filter((r) => missing.has(r.id));
+}
+
+async function importPhoto(request, env) {
+  const id = request.headers.get('X-Photo-Id');
+  must((await missingPhotos(env)).some((r) => r.id === id), 'not_missing', 'الصورة موجودة أو مش مطلوبة', 409);
+  return addPhoto(request, env, id);
 }
 
 export async function blob(request, url, env) {
@@ -298,6 +314,8 @@ const ROUTES = {
   'GET /staff/audit': ['admin', (r, u, env) => history(u, env)],
   'GET /staff/users': ['admin', (r, u, env) => listUsers(env)],
   'POST /staff/users': ['admin', (r, u, env, user) => saveUser(r, env, user)],
+  'GET /staff/missing-photos': ['admin', async (r, u, env) => json(200, { missing: await missingPhotos(env) })],
+  'POST /staff/import-photo': ['admin', (r, u, env) => importPhoto(r, env)],
   'POST /staff/models': ['staff', (r, u, env, user) => saveModel(r, env, user), true],
   'POST /staff/color-photos': ['staff', (r, u, env, user) => saveColorPhoto(r, env, user), true],
   'POST /staff/sales': ['staff', (r, u, env, user) => addSale(r, env, user), true],

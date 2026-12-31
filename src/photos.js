@@ -23,6 +23,8 @@ export class PhotoStore extends DurableObject {
 
   has(id) { return this.sql.exec('SELECT 1 FROM photos WHERE id = ?', id).toArray().length > 0; }
 
+  missing(ids) { return ids.filter((id) => !this.has(id)); }
+
   thumb(id) { return this.sql.exec('SELECT thumb FROM photos WHERE id = ?', id).toArray()[0]?.thumb ?? null; }
 
   read(id) {

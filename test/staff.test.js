@@ -131,6 +131,18 @@ test('photos keep their exact bytes and need a sign-in', async () => {
   assert.equal((await admin.post('/staff/color-photos', { model: 'DN-0001', code: 'BLK', photo: 'b'.repeat(32), confirmedName: 'x' })).status, 400);
 });
 
+test('importing old photos fills only the missing ones', async () => {
+  const { missing } = (await admin.get('/staff/missing-photos')).body;
+  assert.deepEqual(missing, [{ model: 'DN-0001', side: 'color-BLK', id: 'a'.repeat(32) }]);
+  const body = new Uint8Array([0xff, 0xd8, 0xff, 1, 0xff, 0xd8, 0xff, 2, 3]);
+  const add = (photo) => admin.post('/staff/import-photo', body, { 'X-Thumb-Length': '4', 'X-Photo-Id': photo });
+  assert.equal((await add('b'.repeat(32))).status, 409);
+  assert.equal((await add('a'.repeat(32))).status, 200);
+  assert.equal((await add('a'.repeat(32))).status, 409);
+  assert.equal((await admin.get('/_blob/' + 'a'.repeat(32))).body.byteLength, 5);
+  assert.equal((await admin.get('/staff/missing-photos')).body.missing.length, 0);
+});
+
 test('sync returns only what changed', async () => {
   const s = await state();
   assert.deepEqual([s.full, s.sales.length, s.colorPhotos.length], [true, 1, 1]);

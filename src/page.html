@@ -197,6 +197,7 @@ s.was{color:var(--mut);font-weight:500}b.now{color:var(--bad)}
   <div class="card"><h2>حسابات الموظفات</h2>
     <form id="uAdd" class="sale"><label class="f"><span>الاسم</span><input id="uName" maxlength="40" required></label><label class="f"><span>الصلاحية</span><select id="uRole"><option value="staff">موظفة: إضافة وبيع وتعديل</option><option value="viewer">مشاهدة بس</option><option value="admin">مدير</option></select></label><button class="pri" style="margin-bottom:12px">إضافة حساب</button></form>
     <div id="uCode"></div><div id="uList"></div></div>
+  <div class="card" style="margin-top:14px" id="oldPhotos" hidden><h3>صور الجرد القديم</h3><p class="hint" id="opMsg" role="status"></p><label class="f"><span>ملف "تحميل الجرد كامل مع الصور" من الصفحة القديمة (ZIP)</span><input type="file" id="opFile" accept=".zip,application/zip"></label></div>
   <div class="card" style="margin-top:14px"><h3>سجل التعديلات</h3><div class="scroll"><table class="grid"><thead><tr><th>الوقت</th><th>مين</th><th>التعديل</th><th>على</th><th>اللي تغيّر</th></tr></thead><tbody id="auditRows"></tbody></table></div><button type="button" id="auditMore" style="margin-top:12px" hidden>أقدم</button></div>
 </section>
 <p class="note" id="status">عم نتصل بقاعدة البيانات…</p>
@@ -703,7 +704,7 @@ function drawAll(){drawGoal();drawStock();fillModels();drawSales();drawPlan()}
 /* ---------- Routing ---------- */
 const VIEWS=['add','stock','sales','plan','log','users'];
 function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'add';
-  for(const x of VIEWS)$('v-'+x).hidden=x!==v;document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));if(ready&&v==='log')loadLog(true);if(ready&&v==='users'&&ME.role==='admin'){loadUsers();loadAudit(true)}}
+  for(const x of VIEWS)$('v-'+x).hidden=x!==v;document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));if(ready&&v==='log')loadLog(true);if(ready&&v==='users'&&ME.role==='admin'){loadUsers();loadAudit(true);loadMissing()}}
 addEventListener('hashchange',route);route();
 
 /* ---------- Movement log, accounts, audit ---------- */
@@ -742,6 +743,27 @@ $('uList').addEventListener('change',e=>{if('urole' in e.target.dataset){const r
 /* ---------- Photos: the original goes up as it is, with a small copy for lists ---------- */
 async function smallCopy(blob){const m=await createImageBitmap(blob),c=document.createElement('canvas');c.height=Math.min(480,m.height);c.width=Math.max(1,Math.round(m.width*c.height/m.height));c.getContext('2d').drawImage(m,0,0,c.width,c.height);m.close?.();return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej({code:'decode'}),'image/jpeg',.82))}
 const store={upload:async blob=>{const t=await smallCopy(blob);return api('photos',new Blob([t,blob]),{'X-Thumb-Length':String(t.size),'Content-Type':'application/octet-stream'})}};
+
+/* ---------- Copying the remaining photos from the old page's ZIP (photos are stored in it uncompressed) ---------- */
+let MISSING=[];
+async function loadMissing(){try{MISSING=(await api('missing-photos')).missing;$('oldPhotos').hidden=!MISSING.length;$('opMsg').textContent=`ناقص ${MISSING.length} صورة. نزّل الملف من الصفحة القديمة على الكمبيوتر واختاره هون.`}catch(e){diagErr('photos',e)}}
+async function zipEntries(file){
+  const tail=new DataView(await file.slice(-22).arrayBuffer());if(file.size<22||tail.getUint32(0,true)!==0x06054b50)throw Error('مش ملف الجرد');
+  const at=tail.getUint32(16,true),v=new DataView(await file.slice(at,at+tail.getUint32(12,true)).arrayBuffer()),out=new Map();
+  for(let p=0;p+46<=v.byteLength&&v.getUint32(p,true)===0x02014b50;){const n=v.getUint16(p+28,true),off=v.getUint32(p+42,true),size=v.getUint32(p+24,true);
+    if(v.getUint16(p+10,true)===0)out.set(new TextDecoder().decode(new Uint8Array(v.buffer,p+46,n)).replace(/\.[a-z]+$/,''),{size,off});
+    p+=46+n+v.getUint16(p+30,true)+v.getUint16(p+32,true)}
+  return async name=>{const e=out.get(name);if(!e)return null;const h=new DataView(await file.slice(e.off,e.off+30).arrayBuffer()),s=e.off+30+h.getUint16(26,true)+h.getUint16(28,true);return file.slice(s,s+e.size)};
+}
+$('opFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;e.target.disabled=true;let ok=0;const bad=[],say=t=>{$('opMsg').textContent=t};
+  try{const get=await zipEntries(f),todo=[...MISSING];
+    for(const m of todo){try{const b=await get(`Photos/${m.model}/Danat-${m.model}-${SIDE_EN[m.side]||'Color-'+m.side.slice(6)}`);if(!b)throw Error('مش بالملف');
+        const t=await smallCopy(b);await api('import-photo',new Blob([t,b]),{'X-Thumb-Length':String(t.size),'X-Photo-Id':m.id,'Content-Type':'application/octet-stream'});ok++}
+      catch(err){console.error(err);bad.push(m.model+' '+m.side)}
+      say(`انتقل ${ok} من ${todo.length}`)}
+    await loadMissing();$('oldPhotos').hidden=false;say(`انتقل ${ok} صورة.`+(bad.length?` ما انتقل ${bad.length}: ${bad.join('، ')}`:''));drawAll()}
+  catch(err){say(err.message)}
+  e.target.disabled=false;e.target.value=''});
 
 /* ---------- Boot ---------- */
 render();drawAll();
