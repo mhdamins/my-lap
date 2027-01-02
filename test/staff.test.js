@@ -9,9 +9,13 @@ const SKU = 'DN-0001-BLK-1';
 beforeEach(async () => { t = await start(); admin = await t.signIn(ADMIN_CODE); });
 afterEach(async () => { try { assert.ok(await t.balanced(), 'stock, ledger and sales disagree'); } finally { await t.mf.dispose(); } });
 
-const online = (eventId, quantity) => t.call('/v1/sales', {
-  method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Idempotency-Key': eventId }, body: JSON.stringify({ eventId, sku: SKU, quantity, action: 'sale' }),
+const api = (path, eventId, over) => t.call(path, {
+  method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Idempotency-Key': eventId }, body: JSON.stringify({ eventId, sku: SKU, ...over }),
 });
+const online = async (eventId, quantity) => {
+  const r = await api('/v1/reservations', 'r-' + eventId, { quantity, action: 'reserve' });
+  return r.status === 200 ? api('/v1/sales', eventId, { quantity, action: 'sale', reservationId: 'r-' + eventId }) : r;
+};
 const form = (over = {}) => ({
   requestId: id(), model: 'DN-0001', name: 'Name', cat: 'c', fabric: 'f', price: 20, salePrice: 15, notes: '', photos: {}, sizeSet: '1-2',
   colors: [{ name: 'أسود', code: 'BLK' }], sizes: ['1', '2'], qty: { 'BLK|1': 6, 'BLK|2': 1 }, base: { 'BLK|1': 6, 'BLK|2': 1 }, ...over,
@@ -45,6 +49,17 @@ test('stock never goes negative, by any route or in parallel', async () => {
   // 6 received and all sold: received cannot be cut to 3.
   assert.equal((await admin.post('/staff/models', form({ qty: { 'BLK|1': 3, 'BLK|2': 1 } }))).body.error, 'negative_stock');
   assert.equal(await t.stock(), 0);
+});
+
+test('staff cannot sell, or edit away, a piece reserved for an online order', async () => {
+  await api('/v1/reservations', 'r1', { quantity: 4, action: 'reserve' });
+  const p = (await state()).products[0];
+  assert.deepEqual([p.qty['BLK|1'], p.stock['BLK|1'], p.reserved['BLK|1']], [6, 5, 4]);
+  const sell = (quantity) => admin.post('/staff/sales', { id: id(), sku: SKU, quantity, date: today });
+  assert.equal((await sell(2)).body.error, 'insufficient_stock');
+  assert.equal((await sell(1)).status, 200);
+  assert.equal((await admin.post('/staff/models', form({ qty: { 'BLK|1': 5, 'BLK|2': 1 } }))).body.error, 'reserved_stock');
+  assert.equal(await t.stock(), 4);
 });
 
 test('an edit keeps sales made while the form was open', async () => {

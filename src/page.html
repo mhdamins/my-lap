@@ -294,16 +294,16 @@ async function inventoryXlsx(list,sm,thumbs){
   await loadExcel();const wb=new ExcelJS.Workbook();
   const sheet=(name,cols)=>{const s=wb.addWorksheet(name,{views:[{rightToLeft:true,state:'frozen',ySplit:1}]});s.columns=cols.map(([header,width])=>({header,width,style:{alignment:{vertical:'middle',horizontal:'center',wrapText:true}}}));
     s.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF2A1431'}}});return s};
-  const a=sheet('الموديلات',[['الصورة',16],['رقم الموديل',13],['الاسم',30],['القسم',18],['القماش',14],['السعر JOD',11],['الألوان',28],['المقاسات',18],['دخل',8],['انباع',8],['ضايل',8],['ملاحظات',40],['أضافه',16],['تاريخ الإضافة',14]]);
-  let R=0,S=0;
-  list.forEach((p,i)=>{const s=stats(p,sm);R+=s.rec;S+=s.sold;
-    const r=a.addRow(['',p.model,p.name||'',p.cat||'',p.fabric||'',p.price??'',(p.colors||[]).map(c=>c.name).join('، '),(p.sizes||[]).join(' , '),s.rec,s.sold,s.left,p.notes||'',p.by||'',p.createdDay||'']);
+  const a=sheet('الموديلات',[['الصورة',16],['رقم الموديل',13],['الاسم',30],['القسم',18],['القماش',14],['السعر JOD',11],['الألوان',28],['المقاسات',18],['دخل',8],['انباع',8],['محجوز',8],['ضايل',8],['ملاحظات',40],['أضافه',16],['تاريخ الإضافة',14]]);
+  let R=0,S=0,H=0;
+  list.forEach((p,i)=>{const s=stats(p,sm);R+=s.rec;S+=s.sold;H+=s.res;
+    const r=a.addRow(['',p.model,p.name||'',p.cat||'',p.fabric||'',p.price??'',(p.colors||[]).map(c=>c.name).join('، '),(p.sizes||[]).join(' , '),s.rec,s.sold,s.res,s.left,p.notes||'',p.by||'',p.createdDay||'']);
     r.height=96;
     const t=thumbs[p.model];if(t)a.addImage(wb.addImage({base64:t.data,extension:'jpeg'}),{tl:{col:.1,row:i+1.03},ext:{width:t.w,height:t.h}})});
-  a.addRow(['','المجموع','','','','','','',R,S,R-S]).font={bold:true};
-  const b=sheet('الجرد حسب القطعة',[['رقم القطعة',20],['رقم الموديل',13],['الاسم',34],['القسم',18],['القماش',14],['اللون',22],['المقاس',9],['السعر JOD',11],['دخل',8],['انباع',8],['ضايل',8]]);
-  for(const p of list)for(const c of p.colors||[])for(const z of p.sizes||[]){const k=c.code+'|'+z,r=+p.qty?.[k]||0,s=sm[p.model+'|'+k]||0;b.addRow([p.skus?.[k]||'',p.model,p.name||'',p.cat||'',p.fabric||'',c.name,z,p.price??'',r,s,r-s])}
-  b.autoFilter='A1:K1';
+  a.addRow(['','المجموع','','','','','','',R,S,H,R-S-H]).font={bold:true};
+  const b=sheet('الجرد حسب القطعة',[['رقم القطعة',20],['رقم الموديل',13],['الاسم',34],['القسم',18],['القماش',14],['اللون',22],['المقاس',9],['السعر JOD',11],['دخل',8],['انباع',8],['محجوز',8],['ضايل',8]]);
+  for(const p of list)for(const c of p.colors||[])for(const z of p.sizes||[]){const k=c.code+'|'+z,r=+p.qty?.[k]||0,s=sm[p.model+'|'+k]||0;b.addRow([p.skus?.[k]||'',p.model,p.name||'',p.cat||'',p.fabric||'',c.name,z,p.price??'',r,s,resOf(p,k),leftOf(p,k)])}
+  b.autoFilter='A1:L1';
   const v=sheet('المبيعات',[['التاريخ',13],['رقم القطعة',20],['رقم الموديل',13],['الاسم',34],['اللون',20],['المقاس',9],['العدد',8],['رجع منها',10],['سجّلها',16]]);
   for(const x of allItems().sort((m,n)=>String(m.at).localeCompare(String(n.at))))v.addRow([x.date,x.sku||'',x.model,x.name||'',x.colorName||'',x.size,+x.qty||0,x.returned||0,x.by||'']);
   return new Blob([await wb.xlsx.writeBuffer()]);
@@ -598,25 +598,26 @@ async function save(btn){
 }
 
 /* ---------- Stock ---------- */
-/* Remaining stock comes from the server; sold = received - remaining */
+/* Stock comes from the server: sold = received - stock, and what is left to sell = stock - reserved for online orders */
+const resOf=(p,k)=>p.reserved?.[k]||0,leftOf=(p,k)=>(p.stock?.[k]||0)-resOf(p,k);
 function soldMap(){const m={};for(const p of Object.values(P))for(const k in p.qty)m[p.model+'|'+k]=p.qty[k]-p.stock[k];return m}
-function stats(p,sm){let rec=0,sold=0;for(const c of p.colors||[])for(const s of p.sizes||[]){rec+=+p.qty?.[c.code+'|'+s]||0;sold+=sm[p.model+'|'+c.code+'|'+s]||0}return{rec,sold,left:rec-sold}}
+function stats(p,sm){let rec=0,sold=0,res=0;for(const c of p.colors||[])for(const s of p.sizes||[]){rec+=+p.qty?.[c.code+'|'+s]||0;sold+=sm[p.model+'|'+c.code+'|'+s]||0;res+=resOf(p,c.code+'|'+s)}return{rec,sold,res,left:rec-sold-res}}
 // Photos inside a closed model are only requested once it is opened, so the front photos load first.
 const modelPhotos=p=>`<div class="thumbs">${SIDES.map(([k,l])=>p.photos?.[k]?`<div><a href="${img(p.photos[k])}" target="_blank" rel="noopener"><img loading="lazy" src="${thm(p.photos[k])}" alt="${l}" title="${l}" style="width:96px;height:128px;object-fit:cover;border-radius:8px;display:block"></a><div class="hint">${l}</div>${dlBtn(p.photos[k],p.model,k)}</div>`:'').join('')}</div>${colorPanel(p.model)}`;
 $('plist').addEventListener('toggle',e=>{const d=e.target,b=d.querySelector?.('[data-photos]');if(d.open&&b&&!b.firstChild)b.innerHTML=modelPhotos(P[d.dataset.m])},true);
 function drawStock(){
   const sm=soldMap(),q=$('q').value.trim().toLowerCase();
   const list=Object.values(P).sort((a,b)=>String(b.model).localeCompare(String(a.model))).filter(p=>!q||[p.model,p.name,p.fabric,p.cat].join(' ').toLowerCase().includes(q));
-  let R=0,S=0;for(const p of Object.values(P)){const s=stats(p,sm);R+=s.rec;S+=s.sold}
-  $('stockSum').innerHTML=`<span>الموديلات: <b class="ltr">${fmt(Object.keys(P).length)}</b></span><span>القطع اللي دخلت: <b class="ltr">${fmt(R)}</b></span><span>انباع: <b class="ltr">${fmt(S)}</b></span><span>ضايل بالمخزون: <b class="ltr">${fmt(R-S)}</b></span>`;
+  let R=0,S=0,H=0;for(const p of Object.values(P)){const s=stats(p,sm);R+=s.rec;S+=s.sold;H+=s.res}
+  $('stockSum').innerHTML=`<span>الموديلات: <b class="ltr">${fmt(Object.keys(P).length)}</b></span><span>القطع اللي دخلت: <b class="ltr">${fmt(R)}</b></span><span>انباع: <b class="ltr">${fmt(S)}</b></span>${H?`<span>محجوز أونلاين: <b class="ltr">${fmt(H)}</b></span>`:''}<span>ضايل بالمخزون: <b class="ltr">${fmt(R-S-H)}</b></span>`;
   if(!list.length){$('plist').innerHTML=`<p class="hint">${ready?(q?'ما في نتيجة.':'لسا ما في موديلات. ابدئي من "إضافة موديل".'):'عم نحمّل…'}</p>`;return}
   const open=new Set([...document.querySelectorAll('#plist details[open]')].map(d=>d.dataset.m));
   $('plist').innerHTML=list.map(p=>{const s=stats(p,sm);const ph=p.photos?.front||p.photos?.side1;
     return `<div class="prod">${ph?`<img loading="lazy" src="${thm(ph)}" alt="">`:'<div class="ph"></div>'}<div><div class="code ltr" style="text-align:right">${esc(p.model)}</div><div style="font-weight:700">${esc(p.name)}</div>
     <div class="hint">${esc(p.cat)} · ${esc(p.fabric)}${priceHtml(p)?` · ${priceHtml(p)}`:''} · أضافته ${esc(p.by)}</div>
-    <div class="nums"><span>دخل <b class="ltr">${s.rec}</b></span><span>انباع <b class="ltr">${s.sold}</b></span><span>ضايل <b class="ltr" style="color:${s.left<=0?'var(--bad)':'inherit'}">${s.left}</b></span></div>
+    <div class="nums"><span>دخل <b class="ltr">${s.rec}</b></span><span>انباع <b class="ltr">${s.sold}</b></span>${s.res?`<span>محجوز <b class="ltr">${s.res}</b></span>`:''}<span>ضايل <b class="ltr" style="color:${s.left<=0?'var(--bad)':'inherit'}">${s.left}</b></span></div>
     <details data-m="${esc(p.model)}" ${open.has(p.model)?'open':''}><summary>المخزون حسب اللون والمقاس</summary><div class="scroll"><table class="grid mx"><thead><tr><th>اللون</th>${(p.sizes||[]).map(z=>`<th class="ltr">${esc(z)}</th>`).join('')}</tr></thead><tbody>
-    ${(p.colors||[]).map(c=>`<tr><th>${esc(c.name)}</th>${(p.sizes||[]).map(z=>{const k=c.code+'|'+z,r=+p.qty?.[k]||0,l=r-(sm[p.model+'|'+k]||0);return `<td class="${l<=0?'zero':l<=2?'low':''}"><b class="ltr">${l}</b><small>${esc(p.skus?.[k]||'')}</small></td>`}).join('')}</tr>`).join('')}</tbody></table></div>
+    ${(p.colors||[]).map(c=>`<tr><th>${esc(c.name)}</th>${(p.sizes||[]).map(z=>{const k=c.code+'|'+z,l=leftOf(p,k),h=resOf(p,k);return `<td class="${l<=0?'zero':l<=2?'low':''}"><b class="ltr">${l}</b>${h?`<small>محجوز ${h}</small>`:''}<small>${esc(p.skus?.[k]||'')}</small></td>`}).join('')}</tr>`).join('')}</tbody></table></div>
     <div data-photos>${open.has(p.model)?modelPhotos(p):''}</div></details></div>
     <button data-edit="${esc(p.model)}">تعديل</button></div>`}).join('');
 }
@@ -624,8 +625,8 @@ $('q').addEventListener('input',drawStock);
 $('plist').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(!b)return;const p=P[b.dataset.edit];if(!p)return;
   W={model:p.model,name:p.name||'',cat:p.cat||'',fabric:p.fabric||'',price:p.price??'',sale:p.salePrice??'',notes:p.notes||'',photos:{...p.photos},colors:(p.colors||[]).map(c=>({...c})),sizeSet:p.sizeSet||'custom',sizes:[...(p.sizes||[])],qty:{...p.qty},base:{...p.qty},rid:uid(),editing:true};
   step=1;uploading={};location.hash='add';render()});
-$('copyCsv').addEventListener('click',async()=>{const sm=soldMap();const rows=[['رقم الموديل','رقم القطعة','الاسم','القسم','القماش','اللون','المقاس','دخل','انباع','ضايل']];
-  for(const p of Object.values(P))for(const c of p.colors||[])for(const z of p.sizes||[]){const k=c.code+'|'+z,r=+p.qty?.[k]||0,s=sm[p.model+'|'+k]||0;rows.push([p.model,p.skus?.[k]||'',p.name,p.cat,p.fabric,c.name,z,r,s,r-s])}
+$('copyCsv').addEventListener('click',async()=>{const sm=soldMap();const rows=[['رقم الموديل','رقم القطعة','الاسم','القسم','القماش','اللون','المقاس','دخل','انباع','محجوز','ضايل']];
+  for(const p of Object.values(P))for(const c of p.colors||[])for(const z of p.sizes||[]){const k=c.code+'|'+z,r=+p.qty?.[k]||0,s=sm[p.model+'|'+k]||0;rows.push([p.model,p.skus?.[k]||'',p.name,p.cat,p.fabric,c.name,z,r,s,resOf(p,k),leftOf(p,k)])}
   const txt=rows.map(r=>r.map(v=>String(v).replace(/\t|\n/g,' ')).join('\t')).join('\n');
   try{await navigator.clipboard.writeText(txt);toast('انسخ الجرد. الصقيه بإكسل أو Google Sheets')}catch(e){toast('ما زبط النسخ')}});
 
@@ -638,8 +639,8 @@ function fillVar(){const p=P[$('sModel').value];const c=$('sColor').value,s=$('s
   $('sSize').innerHTML=p?(p.sizes||[]).map(z=>`<option value="${esc(z)}">${esc(z)}</option>`).join(''):'';
   if(p){if([...$('sColor').options].some(o=>o.value===c))$('sColor').value=c;if([...$('sSize').options].some(o=>o.value===s))$('sSize').value=s}
   info()}
-function info(){const p=P[$('sModel').value];if(!p){$('sInfo').innerHTML='';return}const k=$('sColor').value+'|'+$('sSize').value;const r=+p.qty?.[k]||0,l=r-(soldMap()[p.model+'|'+k]||0);const ph=p.photos?.front||p.photos?.side1;
-  $('sInfo').innerHTML=`<div style="display:flex;gap:10px;align-items:center">${ph?`<img loading="lazy" src="${thm(ph)}" alt="" style="width:48px;height:64px;object-fit:cover;border-radius:8px">`:''}<div>رقم القطعة <b class="ltr">${esc(p.skus?.[k]||'')}</b><br>ضايل بالمخزون: <b class="ltr">${l}</b>${l<=0?' <span class="warnmsg">خلصت!</span>':''}${priceHtml(p)?`<br>السعر: ${priceHtml(p)}`:''}</div></div>`}
+function info(){const p=P[$('sModel').value];if(!p){$('sInfo').innerHTML='';return}const k=$('sColor').value+'|'+$('sSize').value;const l=leftOf(p,k),h=resOf(p,k);const ph=p.photos?.front||p.photos?.side1;
+  $('sInfo').innerHTML=`<div style="display:flex;gap:10px;align-items:center">${ph?`<img loading="lazy" src="${thm(ph)}" alt="" style="width:48px;height:64px;object-fit:cover;border-radius:8px">`:''}<div>رقم القطعة <b class="ltr">${esc(p.skus?.[k]||'')}</b><br>ضايل بالمخزون: <b class="ltr">${l}</b>${h?` · محجوز أونلاين: <b class="ltr">${h}</b>`:''}${l<=0?` <span class="warnmsg">${h?'الباقي محجوز!':'خلصت!'}</span>`:''}${priceHtml(p)?`<br>السعر: ${priceHtml(p)}`:''}</div></div>`}
 $('sModel').addEventListener('change',fillVar);$('sColor').addEventListener('change',info);$('sSize').addEventListener('change',info);
 $('qm').addEventListener('click',()=>{$('sQty').value=Math.max(1,(+$('sQty').value||1)-1)});
 $('qp').addEventListener('click',()=>{$('sQty').value=(+$('sQty').value||0)+1});
@@ -649,7 +650,7 @@ $('sAdd').addEventListener('click',async()=>{
   const p=P[$('sModel').value];if(!p)return toast('اختاري الموديل أول');
   const color=$('sColor').value,size=$('sSize').value,qty=Math.max(1,parseInt($('sQty').value,10)||1),date=$('sDate').value||today();
   const k=color+'|'+size,sku=p.skus?.[k];
-  if(qty>(p.stock[k]||0))return toast('المخزون ما بكفي: ضايل '+(p.stock[k]||0));
+  if(qty>leftOf(p,k))return toast('المخزون ما بكفي: ضايل '+leftOf(p,k)+(resOf(p,k)?'، ومحجوز أونلاين '+resOf(p,k):''));
   const b=$('sAdd'),key=['sale',sku,qty,date].join('|'),id=once(key);b.disabled=true;
   try{await api('sales',{id,sku,quantity:qty,date});delete PENDING[key];$('sQty').value=1;toast(`تسجّلت: ${qty} × ${sku}`);await sync();
     const n=allItems().filter(x=>x.date===today()).reduce((a,x)=>a+x.qty,0);if(n&&n%50===0)confetti()}
@@ -696,8 +697,8 @@ let HI=40,LO=12;try{HI=+localStorage.getItem('danat_hi')||40;LO=+(localStorage.g
 $('hiT').value=HI;$('loT').value=LO;
 for(const id of ['hiT','loT'])$(id).addEventListener('input',()=>{HI=Math.max(1,+$('hiT').value||1);LO=Math.max(0,+$('loT').value||0);try{localStorage.setItem('danat_hi',HI);localStorage.setItem('danat_lo',LO)}catch(e){}drawPlan()});
 function drawPlan(){
-  const sm=soldMap();const rows=Object.values(P).map(p=>{const s=stats(p,sm);const cols=(p.colors||[]).map(c=>({n:c.name,l:(p.sizes||[]).reduce((a,z)=>a+((+p.qty?.[c.code+'|'+z]||0)-(sm[p.model+'|'+c.code+'|'+z]||0)),0)})).sort((a,b)=>b.l-a.l);
-    const sz=(p.sizes||[]).filter(z=>(p.colors||[]).some(c=>(+p.qty?.[c.code+'|'+z]||0)-(sm[p.model+'|'+c.code+'|'+z]||0)>0));return{p,...s,cols,sz}}).sort((a,b)=>b.left-a.left);
+  const sm=soldMap();const rows=Object.values(P).map(p=>{const s=stats(p,sm);const cols=(p.colors||[]).map(c=>({n:c.name,l:(p.sizes||[]).reduce((a,z)=>a+leftOf(p,c.code+'|'+z),0)})).sort((a,b)=>b.l-a.l);
+    const sz=(p.sizes||[]).filter(z=>(p.colors||[]).some(c=>leftOf(p,c.code+'|'+z)>0));return{p,...s,cols,sz}}).sort((a,b)=>b.left-a.left);
   const g=[['ركّزي عليها: ريلز وإعلانات وبوستات لحالها',r=>r.left>=HI],['بالنص: ستوريز وبوستات عادية',r=>r.left<HI&&r.left>LO],['كاروسيل وعروض: كمية قليلة',r=>r.left<=LO&&r.left>0],['خلصت',r=>r.left<=0]];
   const mx=Math.max(1,...rows.map(r=>r.left));
   $('planOut').innerHTML=rows.length?g.map(([t,f])=>{const L=rows.filter(f);if(!L.length)return'';return `<div class="card" style="margin-bottom:14px"><h3>${t} <span class="hint ltr">(${L.length})</span></h3>${L.map(r=>{const ph=r.p.photos?.front||r.p.photos?.side1;return `<div class="li">${ph?`<img loading="lazy" src="${thm(ph)}" alt="">`:''}<div class="grow"><b class="ltr">${esc(r.p.model)}</b> ${esc(r.p.name)}<div class="hint">${r.cols.map(c=>esc(c.n)+' '+c.l).join(' · ')}${r.sz.length?' · مقاسات متوفرة: <span class="ltr">'+r.sz.map(esc).join(', ')+'</span>':''}</div><div style="height:8px;border-radius:5px;background:var(--line);margin-top:4px"><div style="height:100%;border-radius:5px;background:var(--acc);width:${Math.max(0,r.left)/mx*100}%"></div></div></div><b class="ltr" style="font-size:20px">${r.left}</b></div>`}).join('')}</div>`}).join(''):'<p class="hint">بتظهر القطع هون أول ما نضيف موديلات.</p>';

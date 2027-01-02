@@ -104,11 +104,11 @@ async function state(url, env) {
   const products = new Map(models.map((r) => [r.model, {
     model: r.model, name: r.name, cat: r.category, fabric: r.fabric, price: r.price, salePrice: r.sale_price, notes: r.notes,
     photos: JSON.parse(r.photos), colors: JSON.parse(r.colors), sizes: JSON.parse(r.sizes), sizeSet: r.size_set,
-    qty: {}, stock: {}, skus: {}, by: r.created_by, createdAt: r.created_at, createdDay: r.created_day, updatedAt: r.updated_at, updatedBy: r.updated_by,
+    qty: {}, stock: {}, reserved: {}, skus: {}, by: r.created_by, createdAt: r.created_at, createdDay: r.created_day, updatedAt: r.updated_at, updatedBy: r.updated_by,
   }]));
   for (const v of variants) {
     const p = products.get(v.model), k = `${v.color_code}|${v.size}`;
-    p.qty[k] = v.received; p.stock[k] = v.quantity; p.skus[k] = v.sku;
+    p.qty[k] = v.received; p.stock[k] = v.quantity; p.reserved[k] = v.reserved; p.skus[k] = v.sku;
   }
   return json(200, {
     rev: m[0].rev, epoch: m[0].epoch, full: since === 0, products: [...products.values()],
@@ -208,6 +208,7 @@ async function saveModel(request, env, user) {
         if (!editing && attempt < 5) continue;
       }
       must(!/active = 1 OR/.test(msg), 'removed_has_stock', 'في قطع ضايلة من لون أو مقاس شلتيه. صفّري كميته أول.', 409);
+      must(!/CHECK[^]*reserved/.test(msg), 'reserved_stock', 'في قطع محجوزة لطلبات أونلاين. الكمية ما بتنزل تحت المحجوز.', 409);
       must(!/CHECK/.test(msg), 'negative_stock', 'الكمية الجديدة أقل من اللي انباع. المخزون ما بصير بالسالب.', 409);
       throw e;
     }
@@ -241,10 +242,10 @@ async function addSale(request, env, user) {
   must(REQ.test(id), 'invalid_request_id', 'id is required');
   must(typeof sku === 'string' && Number.isInteger(quantity) && quantity >= 1 && quantity <= 1000, 'invalid_sale', 'اختاري القطعة والعدد');
   must(DAY.test(date) && !Number.isNaN(Date.parse(date)) && date <= ammanDay(), 'invalid_date', 'التاريخ مش صحيح');
-  if (!(await recordSale(env, { id, channel: 'staff', sku, quantity, day: date, actor: user.name }))) {
+  if (!(await recordSale(env, { id, sku, quantity, day: date, actor: user.name }))) {
     const same = await env.DB.prepare('SELECT sku, quantity FROM sales WHERE id = ?').bind(id).first();
     must(!same || (same.sku === sku && same.quantity === quantity), 'idempotency_conflict', 'رقم العملية مستخدم', 409);
-    must(same, 'insufficient_stock', 'المخزون ما بكفي', 409);
+    must(same, 'insufficient_stock', 'المتاح ما بكفي', 409);
   }
   return json(200, { ok: true });
 }

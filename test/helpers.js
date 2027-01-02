@@ -49,8 +49,10 @@ export async function start(bindings = {}) {
   const one = (sql, ...args) => db.prepare(sql).bind(...args).first();
   const stock = async (sku = 'DN-0001-BLK-1') => (await one('SELECT quantity FROM variants WHERE sku = ?', sku)).quantity;
   // Stock must always equal the ledger's sum, its last balance, and received minus net sales.
+  // Reserved stock must always equal what the reservations still hold.
   const balanced = async () => (await one(`SELECT count(*) n FROM variants v WHERE quantity <> COALESCE((SELECT SUM(delta) FROM stock_movements WHERE sku = v.sku), 0)
     OR quantity <> COALESCE((SELECT balance FROM stock_movements WHERE sku = v.sku ORDER BY id DESC LIMIT 1), 0)
-    OR quantity <> received - COALESCE((SELECT SUM(quantity - returned) FROM sales WHERE sku = v.sku), 0)`)).n === 0;
+    OR quantity <> received - COALESCE((SELECT SUM(quantity - returned) FROM sales WHERE sku = v.sku), 0)
+    OR reserved <> COALESCE((SELECT SUM(quantity - sold - released) FROM reservations WHERE sku = v.sku), 0)`)).n === 0;
   return { mf, db, call, signIn, one, stock, balanced, load };
 }

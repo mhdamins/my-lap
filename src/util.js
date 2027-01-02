@@ -33,16 +33,16 @@ export async function secretMatches(given, secret, minLength) {
 // Jordan is UTC+3 all year.
 export const ammanDay = (now = Date.now()) => new Date(now + 3 * 3600e3).toISOString().slice(0, 10);
 
-// The only way a sale is recorded, for staff and online alike. The stock check, the sale and
-// the deduction (by trigger) are one statement, so concurrent sales cannot oversell.
+// Records a staff sale. The stock check, the sale and the deduction (by trigger) are one
+// statement, so concurrent sales cannot oversell or take a piece reserved for an online order.
 // Returns false when nothing was recorded: already used id or key, unknown SKU, or no stock.
-export async function recordSale(env, { id, key = null, channel, sku, quantity, day, actor }) {
+export async function recordSale(env, { id, sku, quantity, day, actor }) {
   const { results } = await env.DB.prepare(
-    `INSERT INTO sales (id, idempotency_key, channel, sku, quantity, day, unit_price, list_price, actor, at)
-     SELECT ?1, ?2, ?3, v.sku, ?5, ?6, COALESCE(m.sale_price, m.price), m.price, ?7, ?8
+    `INSERT INTO sales (id, channel, sku, quantity, day, unit_price, list_price, actor, at)
+     SELECT ?1, 'staff', v.sku, ?3, ?4, COALESCE(m.sale_price, m.price), m.price, ?5, ?6
      FROM variants v JOIN models m ON m.model = v.model
-     WHERE v.sku = ?4 AND v.active = 1 AND v.quantity >= ?5
+     WHERE v.sku = ?2 AND v.active = 1 AND v.quantity - v.reserved >= ?3
      ON CONFLICT DO NOTHING RETURNING id`,
-  ).bind(id, key, channel, sku, quantity, day, actor, new Date().toISOString()).all();
+  ).bind(id, sku, quantity, day, actor, new Date().toISOString()).all();
   return results.length === 1;
 }

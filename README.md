@@ -13,6 +13,10 @@ The old page (a Claude artifact) is kept as an archive. Do not record anything t
 
 ### API
 
+This describes production (commit `4bf6e7e`). This branch also holds the proposed reservations, which change the sales request and run on staging only: see [docs/online-reservations.md](docs/online-reservations.md).
+
+**Do not deploy this branch to production until `0003_reservations.sql` has been applied there.** To change a production setting before then, deploy from `4bf6e7e`.
+
 Every request needs `Authorization: Bearer <token>` over HTTPS. Call it from a server, never from a browser.
 
 `POST /v1/sales` also needs an `Idempotency-Key` header. Use `eventId` as the key.
@@ -88,9 +92,7 @@ npx wrangler deploy --env=""         # production
 
 ### Turning on online deductions
 
-1. The order system reads products and gets `dry_run_ok` from production.
-2. Agree which order is the first to be deducted, and record earlier online sales on the staff page, so none is counted twice or missed.
-3. Set `DEDUCTIONS_ENABLED` to `"true"` in `wrangler.jsonc` and run `npx wrangler deploy --env=""`.
+Follow the activation order in [docs/online-reservations.md](docs/online-reservations.md).
 
 Change these settings in `wrangler.jsonc`, not in the dashboard: the next deploy overwrites dashboard edits.
 
