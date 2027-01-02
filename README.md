@@ -6,10 +6,10 @@ A Cloudflare Worker that serves the staff inventory page and the sales API for t
 
 | | Address | State |
 | --- | --- | --- |
-| Production | `https://inventory-api.inventory-b0e56fa0.workers.dev` | Preview: the page and the API can read; nothing changes stock |
+| Production | `https://inventory-api.inventory-b0e56fa0.workers.dev` | Live for staff since 2 January 2027. Online deductions are off, so the API can only read and do dry runs |
 | Staging | `https://inventory-api-staging.inventory-b0e56fa0.workers.dev` | Separate database for rehearsals; sales are deducted there |
 
-Staff still record sales on the old page (a Claude artifact) until the switch described below. The old page is kept as it is.
+The old page (a Claude artifact) is kept as an archive. Do not record anything there.
 
 ### API
 
@@ -86,20 +86,16 @@ npx wrangler deploy --env staging
 npx wrangler deploy --env=""         # production
 ```
 
-### Switching from the old page
+### Turning on online deductions
 
 1. The order system reads products and gets `dry_run_ok` from production.
-2. Staff stop recording on the old page.
-3. Export the old page's `products`, `sales`, `salePrices` and `colorPhotos` collections as JSON lines into `data/` (ignored by git, since this repository is public), then import and compare. The comparison must report 0 differences:
+2. Agree which order is the first to be deducted, and record earlier online sales on the staff page, so none is counted twice or missed.
+3. Set `DEDUCTIONS_ENABLED` to `"true"` in `wrangler.jsonc` and run `npx wrangler deploy --env=""`.
 
-   ```sh
-   node scripts/build-import.js data/products.jsonl data/sales.jsonl data/salePrices.jsonl data/colorPhotos.jsonl > data/import.sql
-   npx wrangler d1 execute inventory --env="" --remote --file data/import.sql
-   API_TOKEN=... node scripts/compare.js https://inventory-api.inventory-b0e56fa0.workers.dev data/products.jsonl data/sales.jsonl data/salePrices.jsonl data/colorPhotos.jsonl
-   ```
+Change these settings in `wrangler.jsonc`, not in the dashboard: the next deploy overwrites dashboard edits.
 
-4. If photos were added since the last copy, the accounts tab lists how many are missing and takes the old page's full ZIP download.
-5. In `wrangler.jsonc` set production's `STAGE` to `"live"` and `STAFF_WRITES_ENABLED` to `"true"`, and deploy. Staff now use the new page.
-6. Set `DEDUCTIONS_ENABLED` to `"true"` and deploy. Online sales are now deducted.
+### Going back
 
-The first real change makes the inventory live, and the database then refuses another import.
+Set `STAFF_WRITES_ENABLED` to `"false"` and `STAGE` to `"preview"`, then deploy. Nothing is deleted. Anything recorded here must then be entered on the old page by hand from the movement log.
+
+Never run an import on production again. `scripts/build-import.js` and `scripts/compare.js` were for the move from the old page.

@@ -4,9 +4,9 @@
   "compatibility_date": "2026-01-01",
   "workers_dev": true,
   "preview_urls": false,
-  // Turn STAFF_WRITES_ENABLED on first, at the switch from the old page.
-  // DEDUCTIONS_ENABLED has no effect until it is on too.
-  "vars": { "STAGE": "preview", "STAFF_WRITES_ENABLED": "false", "DEDUCTIONS_ENABLED": "false" },
+  // Staff work here since 2027-01-02. Online deductions wait for the order system.
+  // DEDUCTIONS_ENABLED has no effect unless STAFF_WRITES_ENABLED is on too.
+  "vars": { "STAGE": "live", "STAFF_WRITES_ENABLED": "true", "DEDUCTIONS_ENABLED": "false" },
   "d1_databases": [
     { "binding": "DB", "database_name": "inventory", "database_id": "a07b0b82-476a-499b-8c1b-9563cbfbb983", "migrations_dir": "migrations" }
   ],
