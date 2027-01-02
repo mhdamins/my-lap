@@ -86,6 +86,7 @@ The database refuses negative stock, and once the inventory is live it refuses t
 ```sh
 npm ci
 npm test                             # throwaway database, made-up products
+node scripts/sandbox.js -- <command> # runs a client's own tests against the real Worker, locally
 npx wrangler deploy --env staging
 npx wrangler deploy --env=""         # production
 ```
